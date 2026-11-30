@@ -1,0 +1,81 @@
+# ========================
+# Python / Backend
+# ========================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+env/
+.venv/
+
+# Environment variables
+backend/.env
+
+# SQLite database
+*.db
+*.sqlite3
+
+# Uploaded files
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# YOLO model weights (large binary)
+backend/model/*.pt
+*.pt
+
+# YOLO training runs
+runs/
+
+# ML models folder (tracked on separate branch)
+ML models/
+
+# ========================
+# Node / Frontend
+# ========================
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Logs
+*.log
+npm-debug.log*
+
+# ========================
+# IDE / Editor
+# ========================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.agents/
+skills-lock.json
+# ========================
+# OS / System
+# ========================
+.DS_Store
+Desktop.ini
+$RECYCLE.BIN/
+
+# ========================
+# Misc
+# ========================
+*.zip
+*.tar.gz
+*.rar
+.env.local
+.env.production
+tmp/
+temp/
+
+node_modules
