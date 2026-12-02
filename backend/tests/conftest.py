@@ -14,8 +14,7 @@ os.environ.update(
     {
         "ENVIRONMENT": "test",
         "SECRET_KEY": "test-secret-key-that-is-long-enough-for-hs256-0123456789",
-        "SUPABASE_URL": "",
-        "SUPABASE_KEY": "",
+        "DATABASE_URL": "",
         "LLM_PROVIDER": "none",
         "GEMINI_API_KEY": "",
         "OPENAI_API_KEY": "",
@@ -29,7 +28,8 @@ from PIL import Image  # noqa: E402
 
 from app.api.deps import get_detector_dep, get_llm  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
-from app.db import InMemoryRepository, get_repository  # noqa: E402
+from app.db import InMemoryRepository, PostgresRepository, Repository, get_repository  # noqa: E402
+from app.db.migrate import run_migrations  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.services.llm import LLMClient  # noqa: E402
 
@@ -71,9 +71,28 @@ def photo_bytes(seed: int = 0, size: tuple[int, int] = (800, 1200), fmt: str = "
     return buf.getvalue()
 
 
-@pytest.fixture
-def repo() -> InMemoryRepository:
-    return InMemoryRepository()
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
+
+
+@pytest.fixture(scope="session")
+def _pg_repo() -> Iterator[PostgresRepository]:
+    """A real PostgreSQL database (only when TEST_DATABASE_URL is set). Its data is wiped."""
+    run_migrations(TEST_DATABASE_URL)
+    pg = PostgresRepository(TEST_DATABASE_URL, max_size=2)
+    yield pg
+    pg.close()
+
+
+# API tests run against the in-memory fake, and also against PostgreSQL when
+# TEST_DATABASE_URL points at a disposable database (CI does this).
+@pytest.fixture(params=["memory", "postgres"] if TEST_DATABASE_URL else ["memory"])
+def repo(request: pytest.FixtureRequest) -> Repository:
+    if request.param == "memory":
+        return InMemoryRepository()
+    pg: PostgresRepository = request.getfixturevalue("_pg_repo")
+    with pg.pool.connection() as conn:
+        conn.execute("truncate users, reports, images, disputes restart identity cascade")
+    return pg
 
 
 @pytest.fixture
@@ -82,7 +101,7 @@ def detector() -> FakeDetector:
 
 
 @pytest.fixture
-def client(repo: InMemoryRepository, detector: FakeDetector) -> Iterator[TestClient]:
+def client(repo: Repository, detector: FakeDetector) -> Iterator[TestClient]:
     app = create_app(get_settings())
     app.dependency_overrides[get_repository] = lambda: repo
     app.dependency_overrides[get_detector_dep] = lambda: detector

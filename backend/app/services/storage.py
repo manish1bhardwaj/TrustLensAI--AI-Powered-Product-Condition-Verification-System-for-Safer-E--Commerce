@@ -2,7 +2,7 @@
 which is how the API enforces that users can only inspect photos they uploaded.
 
 Local disk is used here; for multi-instance deployments swap this module for object
-storage (Supabase Storage / S3) - callers only use `save`, `read`, `url_for`, `owns`.
+storage (S3 / R2 / GCS) - callers only use `save`, `read`, `url_for`, `owns`.
 """
 
 from __future__ import annotations

@@ -1,11 +1,13 @@
-"""Data access. Routes and services depend on the `Repository` protocol, never on Supabase
-directly, so persistence can be swapped (and is swapped for an in-memory fake in tests)."""
+"""Data access. Routes and services depend on the `Repository` protocol, never on the
+database driver directly, so persistence can be swapped (and is swapped for an in-memory
+fake in tests)."""
 
 from __future__ import annotations
 
 import itertools
 import threading
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -41,98 +43,145 @@ class Repository(Protocol):
     def ping(self) -> None: ...
 
 
-class SupabaseRepository:
-    def __init__(self, url: str, key: str) -> None:
-        from supabase import create_client
+class PostgresRepository:
+    """PostgreSQL via psycopg 3 with a connection pool.
 
-        self.client = create_client(url, key)
+    Rows are returned as plain dicts shaped like JSON (UUIDs and timestamps as strings),
+    so callers see the same data whatever the backend.
+    """
 
-    def _t(self, name: str):  # noqa: ANN202 - supabase query builder
-        return self.client.table(name)
+    def __init__(self, database_url: str, *, min_size: int = 1, max_size: int = 10) -> None:
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+
+        self.pool = ConnectionPool(
+            database_url,
+            min_size=min_size,
+            max_size=max_size,
+            kwargs={"row_factory": dict_row, "autocommit": True},
+            check=ConnectionPool.check_connection,  # drop connections the server closed while idle
+            open=True,
+        )
+
+    def close(self) -> None:
+        self.pool.close()
+
+    # helpers -------------------------------------------------------------------------
+    @staticmethod
+    def _plain(row: dict[str, Any]) -> dict[str, Any]:
+        out = {}
+        for key, value in row.items():
+            if isinstance(value, uuid.UUID):
+                value = str(value)
+            elif isinstance(value, datetime):
+                value = value.isoformat()
+            out[key] = value
+        return out
 
     @staticmethod
-    def _first(result: Any) -> dict[str, Any] | None:
-        return result.data[0] if result.data else None
+    def _param(value: Any) -> Any:
+        from psycopg.types.json import Jsonb
+
+        return Jsonb(value) if isinstance(value, dict | list) else value
+
+    def _all(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
+        with self.pool.connection() as conn:
+            return [self._plain(r) for r in conn.execute(sql, params).fetchall()]
+
+    def _one(self, sql: str, params: Sequence[Any] = ()) -> dict[str, Any] | None:
+        rows = self._all(sql, params)
+        return rows[0] if rows else None
+
+    def _insert(self, table: str, data: dict[str, Any]) -> dict[str, Any]:
+        from psycopg import sql
+
+        query = sql.SQL("insert into {} ({}) values ({}) returning *").format(
+            sql.Identifier(table),
+            sql.SQL(", ").join(map(sql.Identifier, data)),
+            sql.SQL(", ").join(sql.Placeholder() * len(data)),
+        )
+        with self.pool.connection() as conn:
+            row = conn.execute(query, [self._param(v) for v in data.values()]).fetchone()
+        return self._plain(row)
 
     # users ---------------------------------------------------------------------------
     def get_user(self, user_id: int) -> dict[str, Any] | None:
-        return self._first(
-            self._t("users").select("id,name,email,role,created_at").eq("id", user_id).limit(1).execute()
-        )
+        return self._one("select id, name, email, role, created_at from users where id = %s", (user_id,))
 
     def get_user_by_email(self, email: str) -> dict[str, Any] | None:
-        return self._first(self._t("users").select("*").eq("email", email).limit(1).execute())
+        return self._one("select * from users where email = %s", (email,))
 
     def create_user(self, *, name: str, email: str, password_hash: str) -> dict[str, Any]:
-        result = (
-            self._t("users")
-            .insert({"name": name, "email": email, "password_hash": password_hash, "role": "user"})
-            .execute()
-        )
-        return result.data[0]
+        return self._insert("users", {"name": name, "email": email, "password_hash": password_hash, "role": "user"})
 
     # reports -------------------------------------------------------------------------
     def create_report(self, data: dict[str, Any]) -> dict[str, Any]:
-        return self._t("reports").insert(data).execute().data[0]
+        return self._insert("reports", data)
 
     def get_report(self, report_id: int) -> dict[str, Any] | None:
-        return self._first(self._t("reports").select("*").eq("id", report_id).limit(1).execute())
+        return self._one("select * from reports where id = %s", (report_id,))
 
     def get_report_by_public_id(self, public_id: str) -> dict[str, Any] | None:
-        return self._first(self._t("reports").select("*").eq("public_id", public_id).limit(1).execute())
+        try:
+            uuid.UUID(public_id)
+        except ValueError:
+            return None  # not a share link we issued; avoid a database type error
+        return self._one("select * from reports where public_id = %s", (public_id,))
 
     def list_reports(self, user_id: int, *, limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
-        result = (
-            self._t("reports")
-            .select(REPORT_COLUMNS, count="exact")
-            .eq("user_id", user_id)
-            .order("created_at", desc=True)
-            .range(offset, offset + limit - 1)
-            .execute()
+        rows = self._all(
+            f"select {REPORT_COLUMNS}, count(*) over () as _total from reports "
+            "where user_id = %s order by created_at desc limit %s offset %s",
+            (user_id, limit, offset),
         )
-        return result.data or [], result.count or 0
+        if rows:
+            total = rows[0]["_total"]
+        else:  # page past the end: still report the real total
+            total = self._one("select count(*) as n from reports where user_id = %s", (user_id,))["n"]
+        for r in rows:
+            r.pop("_total", None)
+        return rows, total
 
     def list_all_reports_for_user(self, user_id: int) -> list[dict[str, Any]]:
-        result = self._t("reports").select("id,severity,declared_condition,analysis").eq("user_id", user_id).execute()
-        return result.data or []
+        return self._all(
+            "select id, severity, declared_condition, analysis from reports where user_id = %s", (user_id,)
+        )
 
     def delete_report(self, report_id: int) -> None:
-        # Child rows cascade with the migrated schema; delete explicitly for older schemas.
-        self._t("images").delete().eq("report_id", report_id).execute()
-        self._t("reports").delete().eq("id", report_id).execute()
+        # images and disputes are removed by ON DELETE CASCADE.
+        with self.pool.connection() as conn:
+            conn.execute("delete from reports where id = %s", (report_id,))
 
     # images --------------------------------------------------------------------------
     def add_images(self, records: list[dict[str, Any]]) -> None:
-        if records:
-            self._t("images").insert(records).execute()
+        if not records:
+            return
+        with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            cur.executemany(
+                "insert into images (report_id, user_id, url, phash) values (%s, %s, %s, %s)",
+                [(r["report_id"], r.get("user_id"), r["url"], r.get("phash")) for r in records],
+            )
 
     def list_image_hashes(self, *, limit: int = 20000) -> list[dict[str, Any]]:
-        result = (
-            self._t("images")
-            .select("report_id,user_id,phash")
-            .not_.is_("phash", "null")
-            .order("id", desc=True)
-            .limit(limit)
-            .execute()
+        return self._all(
+            "select report_id, user_id, phash from images where phash is not null order by id desc limit %s",
+            (limit,),
         )
-        return result.data or []
 
     # disputes ------------------------------------------------------------------------
     def create_dispute(self, data: dict[str, Any]) -> dict[str, Any]:
-        return self._t("disputes").insert(data).execute().data[0]
+        return self._insert("disputes", data)
 
     def list_disputes_for_report(self, report_id: int) -> list[dict[str, Any]]:
-        result = self._t("disputes").select("*").eq("report_id", report_id).order("created_at", desc=True).execute()
-        return result.data or []
+        return self._all("select * from disputes where report_id = %s order by created_at desc", (report_id,))
 
     def list_disputes_for_seller(self, seller_id: int) -> list[dict[str, Any]]:
-        result = self._t("disputes").select("id,report_id,verdict,created_at").eq("seller_id", seller_id).execute()
-        return result.data or []
+        return self._all("select id, report_id, verdict, created_at from disputes where seller_id = %s", (seller_id,))
 
     def ping(self) -> None:
-        # Selecting the new columns also verifies that migrations have been applied.
-        self._t("reports").select("id,public_id,analysis").limit(1).execute()
-        self._t("disputes").select("id").limit(1).execute()
+        # Selecting the newest columns also verifies that migrations have been applied.
+        self._all("select id, public_id, analysis from reports limit 1")
+        self._all("select id from disputes limit 1")
 
 
 class InMemoryRepository:

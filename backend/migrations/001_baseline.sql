@@ -1,4 +1,4 @@
--- Baseline schema (matches the original TrustLens AI tables). Safe to run on an existing
+-- Baseline schema (users, reports, images). Safe to run on an existing
 -- database: every statement is idempotent.
 
 create table if not exists users (

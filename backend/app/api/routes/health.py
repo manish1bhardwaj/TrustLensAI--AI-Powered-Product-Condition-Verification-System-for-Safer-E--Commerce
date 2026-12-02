@@ -25,7 +25,7 @@ def readiness(repo: RepoDep, settings: SettingsDep) -> JSONResponse:
         checks["database"] = "ok"
     except Exception as exc:  # noqa: BLE001 - report any failure as not ready
         logger.warning("Readiness: database check failed: %s", exc)
-        checks["database"] = "unavailable or not migrated (run backend/migrations/*.sql)"
+        checks["database"] = "unavailable or not migrated (check DATABASE_URL; run python -m app.db.migrate)"
     try:
         checks["detector"] = f"ok ({build_detector(settings, get_llm()).name})"
     except Exception as exc:  # noqa: BLE001

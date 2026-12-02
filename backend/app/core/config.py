@@ -33,9 +33,12 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_prefix: str = "/api/v1"
 
-    # --- Database (Supabase PostgREST) -----------------------------------------------------
-    supabase_url: str = ""
-    supabase_key: str = ""
+    # --- Database (PostgreSQL) -------------------------------------------------------------
+    # e.g. postgresql://user:password@host:5432/trustlens  (add ?sslmode=require for most
+    # managed providers). Both postgres:// and postgresql:// are accepted.
+    database_url: str = ""
+    db_pool_max_size: int = 5  # connections per worker process
+    auto_migrate: bool = True  # apply backend/migrations/*.sql on startup
 
     # --- Auth ------------------------------------------------------------------------------
     secret_key: str = ""
@@ -87,8 +90,8 @@ class Settings(BaseSettings):
         if self.environment == "production":
             if len(self.secret_key) < 32:
                 raise ValueError("SECRET_KEY must be set to a random string of at least 32 characters in production")
-            if not (self.supabase_url and self.supabase_key):
-                raise ValueError("SUPABASE_URL and SUPABASE_KEY are required in production")
+            if not self.database_url:
+                raise ValueError("DATABASE_URL is required in production")
         elif not self.secret_key:
             # Development convenience only. Tokens become invalid on every restart.
             import secrets

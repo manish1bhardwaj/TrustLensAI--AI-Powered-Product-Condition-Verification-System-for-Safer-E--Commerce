@@ -25,6 +25,8 @@ from app.api.routes import auth, catalog, health, reports, uploads
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, request_id_ctx
+from app.db import close_repository
+from app.db.migrate import run_migrations
 
 logger = logging.getLogger("app")
 VERSION = "2.0.0"
@@ -50,7 +52,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.detector_backend,
             settings.llm_provider,
         )
+        if settings.database_url and settings.auto_migrate and settings.environment != "test":
+            try:
+                run_migrations(settings.database_url)
+            except Exception:  # noqa: BLE001 - keep serving; /health/ready reports the problem
+                logger.exception("Database migrations failed")
         yield
+        close_repository()
 
     app = FastAPI(
         title="TrustLens AI",

@@ -38,8 +38,9 @@ backend/
   app/api/routes/        auth, uploads, catalog, reports (inspections, public links, chat, disputes)
   app/services/          domain logic: pure functions, unit tested
   app/services/detection Gemini vision inspector (pluggable interface)
-  app/db/repository.py   Repository protocol: Supabase implementation + in-memory fake for tests
-  migrations/            SQL migrations for Supabase
+  app/db/repository.py   Repository protocol: PostgreSQL implementation + in-memory fake for tests
+  app/db/migrate.py      applies migrations/*.sql once each (runs on startup)
+  migrations/            SQL migrations for PostgreSQL
   tests/                 pytest: unit + API flows (no network or database needed)
 ```
 
@@ -87,15 +88,28 @@ replace than the TV is worth, so it is priced at parts value.
 
 ## Getting started
 
-### 1. Database (Supabase)
+### 1. Database (PostgreSQL 13+)
 
-Run in the Supabase SQL editor, in order:
+Create an empty database; the backend creates the tables itself.
 
-1. `backend/migrations/001_baseline.sql` (no-op on the existing database)
-2. `backend/migrations/002_trust_layer.sql` (**required**: new columns + disputes table)
-3. `backend/migrations/003_enable_rls.sql` (recommended, **only after** switching `SUPABASE_KEY` to the service-role key)
+```bash
+# with PostgreSQL installed locally (Windows: psql is in C:\Program Files\PostgreSQL\<ver>\bin)
+psql -U postgres -c "CREATE DATABASE trustlens"
+```
 
-`GET /health/ready` reports whether the schema is migrated.
+Then set `DATABASE_URL` in `backend/.env`:
+
+```
+DATABASE_URL=postgresql://postgres:<your password>@localhost:5432/trustlens
+```
+
+On startup the backend applies every file in `backend/migrations/` that has not run yet
+and records it in the `schema_migrations` table (safe with several workers or instances).
+To run them by hand instead: `python -m app.db.migrate` (and set `AUTO_MIGRATE=false`).
+`GET /health/ready` reports whether the database is reachable and migrated.
+
+To add a schema change later, add a new file such as `003_something.sql`; never edit a
+file that has already been applied.
 
 ### 2. Backend
 
@@ -105,8 +119,11 @@ python -m venv .venv && .venv\Scripts\activate      # Windows (source .venv/bin/
 pip install -r requirements-dev.txt
 copy .env.example .env                                # then fill in values
 uvicorn app.main:app --reload                         # http://localhost:8000/docs
-pytest                                                # 61 tests, no network needed
+pytest                                                # no network or database needed
 ```
+
+To also run the API tests against a real database, point `TEST_DATABASE_URL` at a
+**disposable** database (its data is wiped): `TEST_DATABASE_URL=postgresql://postgres:<pw>@localhost:5432/trustlens_test pytest`.
 
 ### 3. Frontend
 
@@ -120,6 +137,70 @@ npm run dev                                           # http://localhost:5173 (p
 
 ```bash
 docker compose up --build                             # http://localhost:8080
+```
+
+This starts PostgreSQL, the backend and the frontend together. The database lives in the
+`pgdata` volume; set `POSTGRES_PASSWORD` before the first start (it is fixed once the
+volume is created).
+
+## Deployment
+
+The backend needs three things in production: a PostgreSQL database, `DATABASE_URL`
+pointing at it, and a persistent disk for `uploads/`. Tables are created on first start.
+
+Required environment variables for the backend:
+
+| Variable | Value |
+|---|---|
+| `ENVIRONMENT` | `production` (the Docker image sets this) |
+| `DATABASE_URL` | connection string from your database; add `?sslmode=require` if the provider needs SSL |
+| `SECRET_KEY` | 32+ random characters: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `GEMINI_API_KEY` | required for inspections |
+| `FRONTEND_URL`, `BACKEND_URL` | the public URLs, e.g. `https://trustlens.example.com` |
+
+### Option A: one VM with Docker Compose (simplest)
+
+On any Linux server with Docker:
+
+```bash
+git clone <repo> && cd TrustLensAI
+cp backend/.env.example backend/.env        # set SECRET_KEY, GEMINI_API_KEY (DATABASE_URL is set by compose)
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+echo "PUBLIC_URL=https://your-domain" >> .env
+docker compose up -d --build
+```
+
+Put a TLS proxy (Caddy, nginx, or a Cloudflare tunnel) in front of port 8080. Back up the
+database with `docker compose exec db pg_dump -U trustlens trustlens > backup.sql`.
+
+### Option B: managed PostgreSQL + a container host
+
+Create a database on a managed provider (Neon, Render, Railway, AWS RDS, Google Cloud SQL,
+Azure, DigitalOcean...), copy its connection string into `DATABASE_URL`, and deploy
+`backend/` (Dockerfile) and `frontend/` (Dockerfile) as two services. Notes:
+
+- Managed providers generally require SSL: keep or add `sslmode=require` in the URL.
+- If the provider gives a separate "pooled" connection string (e.g. PgBouncer), either
+  works; the backend opens at most `DB_POOL_MAX_SIZE` (default 5) connections per worker,
+  and runs `WEB_CONCURRENCY` (default 2) workers.
+- Give the backend a persistent volume mounted at `/app/uploads`; without one, uploaded
+  photos are lost on every redeploy.
+- The frontend's nginx proxies `/api` to a host named `backend`; if your platform names it
+  differently, update `frontend/nginx.conf`.
+
+### Moving existing data from Supabase
+
+If the old Supabase project has data you want to keep, copy it with `pg_dump` using the
+connection string from Supabase (Project Settings -> Database). Start the backend once
+against the new empty database first, so the tables exist, then import:
+
+```bash
+pg_dump --data-only --no-owner -t users -t reports -t images -t disputes "<supabase url>" > data.sql
+psql "$DATABASE_URL" -f data.sql
+# make new ids continue after the imported ones
+for t in users reports images disputes; do
+  psql "$DATABASE_URL" -c "select setval(pg_get_serial_sequence('$t', 'id'), coalesce(max(id), 1)) from $t"
+done
 ```
 
 ## Configuration
@@ -153,5 +234,5 @@ See `backend/.env.example`. Notable settings:
 - AI vision can miss very faint hairline scratches in low-resolution or blurry photos and
   can occasionally mistake strong reflections for damage; photo guidance in the app reduces
   this. Inspections need internet access to the Gemini API.
-- Uploads are stored on local disk; use object storage (S3 / Supabase Storage) when running
+- Uploads are stored on local disk; use object storage (S3, Cloudflare R2, GCS) when running
   more than one backend instance.

@@ -1,5 +1,5 @@
 -- Trust layer: shareable public reports, full analysis snapshots, photo fingerprints for
--- reuse detection, and disputes. Idempotent; run once in the Supabase SQL editor.
+-- reuse detection, and disputes. Idempotent; applied automatically by app/db/migrate.py.
 
 -- Reports ----------------------------------------------------------------------------
 alter table reports add column if not exists public_id uuid not null default gen_random_uuid();
