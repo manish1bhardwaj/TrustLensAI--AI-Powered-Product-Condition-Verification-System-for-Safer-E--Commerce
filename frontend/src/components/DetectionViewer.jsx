@@ -13,21 +13,16 @@ export default function DetectionViewer({ images, detections }) {
 
     return (
         <div>
-            <div className="relative overflow-hidden rounded-lg bg-slate-900">
+            <div className="relative overflow-hidden rounded-xl bg-black ring-1 ring-white/[0.06]">
                 <div className="relative mx-auto w-fit">
-                    <img
-                        src={images[active].url}
-                        alt={`Inspection photo ${active + 1}`}
-                        className="mx-auto block max-h-[480px] w-auto"
-                        decoding="async"
-                    />
+                    <img src={images[active].url} alt={`Inspection photo ${active + 1}`} className="mx-auto block max-h-[480px] w-auto" decoding="async" />
                     {showMarks &&
                         current.map((d, i) => {
                             const c = DETECTION_COLORS[d.label] || DETECTION_COLORS.scratch
                             return (
                                 <div
                                     key={i}
-                                    className={`pointer-events-none absolute border-2 ${c.border} rounded-sm`}
+                                    className={`pointer-events-none absolute rounded-sm border-2 ${c.border} shadow-[0_0_0_1px_rgba(0,0,0,0.4)]`}
                                     style={{
                                         left: `${d.box.x * 100}%`,
                                         top: `${d.box.y * 100}%`,
@@ -42,32 +37,39 @@ export default function DetectionViewer({ images, detections }) {
                             )
                         })}
                 </div>
+                <span className="absolute left-3 top-3 rounded-md bg-ink-950/80 px-2 py-0.5 text-[11px] font-medium text-zinc-300 backdrop-blur">
+                    Photo {active + 1} of {images.length}
+                </span>
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex gap-2" role="tablist" aria-label="Photos">
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Photos">
                     {images.map((img) => {
                         const count = damage.filter((d) => d.image_index === img.index).length
+                        const isActive = img.index === active
                         return (
                             <button
                                 key={img.index}
                                 type="button"
                                 role="tab"
-                                aria-selected={img.index === active}
+                                aria-selected={isActive}
                                 onClick={() => setActive(img.index)}
-                                className={`relative h-14 w-14 overflow-hidden rounded-md border-2 ${img.index === active ? 'border-brand-600' : 'border-transparent opacity-70 hover:opacity-100'}`}
+                                className={`relative h-14 w-14 overflow-hidden rounded-lg ring-2 transition ${isActive ? 'ring-brand-400' : 'opacity-60 ring-transparent hover:opacity-100'}`}
                             >
                                 <img src={img.url} alt={`Photo ${img.index + 1}`} className="h-full w-full object-cover" loading="lazy" />
-                                {count > 0 && (
-                                    <span className="absolute right-0.5 top-0.5 rounded bg-rose-600 px-1 text-[10px] font-bold text-white">{count}</span>
-                                )}
+                                {count > 0 && <span className="absolute right-0.5 top-0.5 rounded bg-rose-500 px-1 text-[10px] font-bold text-white">{count}</span>}
                             </button>
                         )
                     })}
                 </div>
                 {damage.some((d) => d.box) && (
-                    <label className="flex items-center gap-2 text-sm text-slate-600">
-                        <input type="checkbox" checked={showMarks} onChange={(e) => setShowMarks(e.target.checked)} className="rounded border-slate-300 text-brand-700" />
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-400">
+                        <input
+                            type="checkbox"
+                            checked={showMarks}
+                            onChange={(e) => setShowMarks(e.target.checked)}
+                            className="h-4 w-4 rounded border-white/20 bg-ink-950 accent-teal-400"
+                        />
                         Show markings
                     </label>
                 )}

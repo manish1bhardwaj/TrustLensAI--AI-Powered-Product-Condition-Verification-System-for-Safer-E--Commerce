@@ -25,8 +25,8 @@ export default function Report() {
     if (error) {
         return (
             <div className="container-page py-24 text-center">
-                <h1 className="text-xl font-semibold text-slate-900">{error.status === 404 ? 'Report not found' : 'Could not load report'}</h1>
-                <p className="mt-2 text-slate-600">{error.message}</p>
+                <h1 className="text-xl font-semibold text-zinc-50">{error.status === 404 ? 'Report not found' : 'Could not load report'}</h1>
+                <p className="mt-2 text-zinc-400">{error.message}</p>
                 <Link to="/dashboard" className="btn-primary mt-6">
                     Back to dashboard
                 </Link>

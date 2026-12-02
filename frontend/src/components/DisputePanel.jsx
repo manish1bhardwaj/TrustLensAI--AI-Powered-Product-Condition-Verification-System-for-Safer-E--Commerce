@@ -7,35 +7,37 @@ import { formatDate, inr } from '../lib/format'
 import PhotoPicker from './PhotoPicker'
 
 const VERDICT = {
-    supported: { label: 'Claim supported', style: 'bg-rose-50 text-rose-700 ring-rose-600/20' },
-    partially_supported: { label: 'Partly supported', style: 'bg-amber-50 text-amber-800 ring-amber-600/20' },
-    consistent_with_listing: { label: 'Matches listing', style: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' },
-    inconclusive: { label: 'Inconclusive', style: 'bg-slate-100 text-slate-700 ring-slate-500/20' },
+    supported: { label: 'Claim supported', style: 'bg-rose-400/10 text-rose-300 ring-rose-400/25' },
+    partially_supported: { label: 'Partly supported', style: 'bg-amber-400/10 text-amber-300 ring-amber-400/25' },
+    consistent_with_listing: { label: 'Matches listing', style: 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/25' },
+    inconclusive: { label: 'Inconclusive', style: 'bg-white/[0.05] text-zinc-300 ring-white/10' },
 }
 
 export function DisputeResult({ dispute }) {
     const a = dispute.analysis
     const v = VERDICT[dispute.verdict] || VERDICT.inconclusive
     return (
-        <article className="rounded-lg border border-slate-200 p-4">
+        <article className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className={`badge ${v.style}`}>{v.label}</span>
-                <span className="text-xs text-slate-500">{formatDate(dispute.created_at)}</span>
+                <span className="text-xs text-zinc-500">{formatDate(dispute.created_at)}</span>
             </div>
-            <p className="mt-2 text-sm text-slate-700">
-                <span className="font-medium">Buyer's reason:</span> {dispute.reason}
+            <p className="mt-3 text-sm text-zinc-300">
+                <span className="font-medium text-zinc-100">Buyer's reason:</span> {dispute.reason}
             </p>
-            <p className="mt-2 text-sm text-slate-800">{a.summary}</p>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-600">
-                {a.evidence.map((e, i) => (
-                    <li key={i}>{e}</li>
-                ))}
-            </ul>
-            <p className="mt-3 rounded-md bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">
+            <p className="mt-2 text-sm text-zinc-200">{a.summary}</p>
+            {a.evidence?.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-zinc-400 marker:text-zinc-600">
+                    {a.evidence.map((e, i) => (
+                        <li key={i}>{e}</li>
+                    ))}
+                </ul>
+            )}
+            <p className="mt-3 rounded-lg bg-white/[0.04] px-3 py-2 text-sm font-medium text-zinc-100">
                 Recommendation: {a.recommendation}
-                {a.suggested_refund > 0 && <span className="text-slate-500"> ({inr(a.suggested_refund)})</span>}
+                {a.suggested_refund > 0 && <span className="text-zinc-400"> ({inr(a.suggested_refund)})</span>}
             </p>
-            <p className="mt-2 text-xs text-slate-500">{a.note}</p>
+            {a.note && <p className="mt-2 text-xs text-zinc-500">{a.note}</p>}
         </article>
     )
 }
@@ -70,7 +72,7 @@ export default function DisputePanel({ publicId, user, isOwner, disputes = [] })
     return (
         <section className="card p-5" aria-labelledby="dispute-title">
             <h2 id="dispute-title" className="section-title flex items-center gap-2">
-                <Gavel className="h-4 w-4 text-brand-700" aria-hidden /> Disputes
+                <Gavel className="h-4 w-4 text-brand-300" aria-hidden /> Disputes
             </h2>
 
             {isOwner ? (
@@ -81,24 +83,24 @@ export default function DisputePanel({ publicId, user, isOwner, disputes = [] })
                         ))}
                     </div>
                 ) : (
-                    <p className="mt-1 text-sm text-slate-500">No disputes on this listing.</p>
+                    <p className="mt-1.5 text-sm text-zinc-500">No disputes on this listing.</p>
                 )
             ) : result ? (
                 <div className="mt-4">
                     <DisputeResult dispute={result} />
                 </div>
             ) : !user ? (
-                <p className="mt-1 text-sm text-slate-600">
+                <p className="mt-1.5 text-sm text-zinc-400">
                     Received the device and it doesn't match this report?{' '}
-                    <Link to="/login" className="font-medium text-brand-700 hover:underline">
+                    <Link to="/login" className="font-medium text-brand-300 hover:underline">
                         Log in
                     </Link>{' '}
                     to open a dispute with your photos.
                 </p>
             ) : (
                 <form onSubmit={submit} className="mt-3 space-y-4">
-                    <p className="text-sm text-slate-600">
-                        Upload photos of the device as you received it. We compare them with this inspection and produce an evidence report.
+                    <p className="text-sm text-zinc-400">
+                        Upload photos of the device as you received it. The agent compares them with this inspection and writes an evidence report.
                     </p>
                     <div>
                         <label htmlFor="dispute-reason" className="label">
@@ -115,9 +117,9 @@ export default function DisputePanel({ publicId, user, isOwner, disputes = [] })
                             placeholder="e.g. The screen arrived cracked, but the listing showed no damage."
                         />
                     </div>
-                    <PhotoPicker id="dispute-photos" files={files} onChange={setFiles} />
-                    <button type="submit" className="btn-primary" disabled={busy}>
-                        {busy ? 'Analysing photos…' : 'Open dispute'}
+                    <PhotoPicker id="dispute-photos" files={files} onChange={setFiles} disabled={busy} />
+                    <button type="submit" className="btn-primary w-full" disabled={busy}>
+                        {busy ? 'Agent is comparing photos…' : 'Open dispute'}
                     </button>
                 </form>
             )}

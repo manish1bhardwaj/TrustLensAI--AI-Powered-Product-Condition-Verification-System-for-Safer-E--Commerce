@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Camera, ImagePlus, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 const ACCEPT = ['image/jpeg', 'image/png', 'image/webp']
@@ -7,10 +7,9 @@ const MAX_MB = 10
 
 // Controlled list of File objects with previews. Originals are uploaded unmodified so
 // camera metadata stays available for the authenticity checks.
-export default function PhotoPicker({ files, onChange, max = 6, id = 'photos' }) {
+export default function PhotoPicker({ files, onChange, max = 6, id = 'photos', disabled = false }) {
     const [dragging, setDragging] = useState(false)
     const [previews, setPreviews] = useState([])
-    const inputRef = useRef(null)
 
     useEffect(() => {
         const urls = files.map((f) => URL.createObjectURL(f))
@@ -19,8 +18,8 @@ export default function PhotoPicker({ files, onChange, max = 6, id = 'photos' })
     }, [files])
 
     const add = (list) => {
-        const incoming = [...list]
-        const valid = incoming.filter((f) => {
+        if (disabled) return
+        const valid = [...list].filter((f) => {
             if (!ACCEPT.includes(f.type)) {
                 toast.error(`${f.name}: use JPEG, PNG or WebP`)
                 return false
@@ -31,61 +30,69 @@ export default function PhotoPicker({ files, onChange, max = 6, id = 'photos' })
             }
             return true
         })
-        const next = [...files, ...valid].slice(0, max)
         if (files.length + valid.length > max) toast.error(`Up to ${max} photos`)
-        onChange(next)
+        onChange([...files, ...valid].slice(0, max))
     }
+
+    const full = files.length >= max
 
     return (
         <div>
-            <label
-                htmlFor={id}
-                onDragOver={(e) => {
-                    e.preventDefault()
-                    setDragging(true)
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={(e) => {
-                    e.preventDefault()
-                    setDragging(false)
-                    add(e.dataTransfer.files)
-                }}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors ${
-                    dragging ? 'border-brand-600 bg-brand-50' : 'border-slate-300 bg-white hover:border-brand-600'
-                }`}
-            >
-                <ImagePlus className="h-8 w-8 text-brand-700" aria-hidden />
-                <span className="mt-2 text-sm font-semibold text-slate-800">Add photos</span>
-                <span className="mt-1 text-xs text-slate-500">
-                    Drag & drop or browse · JPEG, PNG, WebP · up to {max} photos, {MAX_MB} MB each
-                </span>
-                <input
-                    ref={inputRef}
-                    id={id}
-                    type="file"
-                    accept={ACCEPT.join(',')}
-                    multiple
-                    className="sr-only"
-                    onChange={(e) => {
-                        add(e.target.files)
-                        e.target.value = ''
+            {!full && (
+                <label
+                    htmlFor={id}
+                    onDragOver={(e) => {
+                        e.preventDefault()
+                        setDragging(true)
                     }}
-                />
-            </label>
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(e) => {
+                        e.preventDefault()
+                        setDragging(false)
+                        add(e.dataTransfer.files)
+                    }}
+                    className={`group relative flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed px-4 py-9 text-center transition-colors ${
+                        dragging ? 'border-brand-400 bg-brand-400/[0.06]' : 'border-white/15 bg-white/[0.02] hover:border-brand-400/60 hover:bg-white/[0.04]'
+                    } ${disabled ? 'pointer-events-none opacity-60' : ''}`}
+                >
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-400/10 text-brand-300 ring-1 ring-brand-400/25 transition group-hover:scale-105">
+                        {files.length ? <ImagePlus className="h-5 w-5" aria-hidden /> : <Camera className="h-5 w-5" aria-hidden />}
+                    </span>
+                    <span className="mt-3 text-sm font-semibold text-zinc-100">{files.length ? 'Add more photos' : 'Drop photos here or browse'}</span>
+                    <span className="mt-1 text-xs text-zinc-500">
+                        JPEG, PNG or WebP · up to {max} photos, {MAX_MB} MB each
+                    </span>
+                    <input
+                        id={id}
+                        type="file"
+                        accept={ACCEPT.join(',')}
+                        multiple
+                        disabled={disabled}
+                        className="sr-only"
+                        onChange={(e) => {
+                            add(e.target.files)
+                            e.target.value = ''
+                        }}
+                    />
+                </label>
+            )}
 
             {files.length > 0 && (
-                <ul className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-6">
+                <ul className={`grid grid-cols-3 gap-3 sm:grid-cols-6 ${full ? '' : 'mt-3'}`}>
                     {files.map((f, i) => (
-                        <li key={`${f.name}-${i}`} className="relative aspect-square overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                        <li key={`${f.name}-${i}`} className="group relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-ink-800">
                             {previews[i] && <img src={previews[i]} alt={`Selected photo ${i + 1}`} className="h-full w-full object-cover" />}
-                            <button
-                                type="button"
-                                onClick={() => onChange(files.filter((_, j) => j !== i))}
-                                className="absolute right-1 top-1 rounded-full bg-slate-900/70 p-1 text-white hover:bg-slate-900"
-                                aria-label={`Remove photo ${i + 1}`}
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </button>
+                            <span className="absolute bottom-1 left-1 rounded-md bg-ink-950/80 px-1.5 text-[10px] font-semibold text-zinc-300">{i + 1}</span>
+                            {!disabled && (
+                                <button
+                                    type="button"
+                                    onClick={() => onChange(files.filter((_, j) => j !== i))}
+                                    className="absolute right-1 top-1 rounded-full bg-ink-950/80 p-1 text-zinc-200 hover:bg-rose-500 hover:text-white"
+                                    aria-label={`Remove photo ${i + 1}`}
+                                >
+                                    <X className="h-3.5 w-3.5" />
+                                </button>
+                            )}
                         </li>
                     ))}
                 </ul>

@@ -114,7 +114,8 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins(self) -> list[str]:
-        origins = {self.frontend_url, *self.cors_origins}
+        # Browsers send the origin without a trailing slash; tolerate one in the settings.
+        origins = {o.strip().rstrip("/") for o in (self.frontend_url, *self.cors_origins)}
         if self.environment != "production":
             origins |= {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173"}
         return sorted(o for o in origins if o)

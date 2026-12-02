@@ -1,9 +1,16 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff, Fingerprint, IndianRupee, MessageSquare, ScanSearch } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuth } from '../context/AuthContext'
 import Logo from './Logo'
+
+const PERKS = [
+    { Icon: ScanSearch, title: 'Vision damage scan', text: 'Every crack and scratch located and graded.' },
+    { Icon: IndianRupee, title: 'Fair price for any age', text: 'From launch price, age and repair costs.' },
+    { Icon: Fingerprint, title: 'Photo forensics', text: 'Reused, edited and screen photos flagged.' },
+    { Icon: MessageSquare, title: 'Report copilot', text: 'Buyers ask questions, the agent answers.' },
+]
 
 export default function AuthForm({ mode }) {
     const isSignup = mode === 'signup'
@@ -34,19 +41,17 @@ export default function AuthForm({ mode }) {
     }
 
     return (
-        <div className="container-page flex justify-center py-12 sm:py-20">
-            <div className="w-full max-w-sm">
-                <div className="flex justify-center">
-                    <Logo />
-                </div>
-                <h1 className="mt-6 text-center text-2xl font-bold tracking-tight text-slate-900">{isSignup ? 'Create your account' : 'Log in'}</h1>
-                <p className="mt-1 text-center text-sm text-slate-500">
-                    {isSignup ? 'Inspect devices and share verified condition reports.' : 'Welcome back to TrustLens.'}
+        <div className="container-page grid items-center gap-12 py-12 sm:py-20 lg:grid-cols-2">
+            <div className="mx-auto w-full max-w-sm animate-fade-up">
+                <Logo />
+                <h1 className="mt-8 text-2xl font-semibold tracking-tight text-zinc-50">{isSignup ? 'Create your account' : 'Welcome back'}</h1>
+                <p className="mt-1.5 text-sm text-zinc-400">
+                    {isSignup ? 'Inspect devices and share verified condition reports.' : 'Log in to your TrustLens workspace.'}
                 </p>
 
-                <form onSubmit={submit} className="card mt-8 space-y-4 p-6" noValidate={false}>
+                <form onSubmit={submit} className="mt-8 space-y-4">
                     {error && (
-                        <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                        <p role="alert" className="rounded-xl border border-rose-400/25 bg-rose-400/[0.07] px-3.5 py-2.5 text-sm text-rose-200">
                             {error}
                         </p>
                     )}
@@ -82,7 +87,7 @@ export default function AuthForm({ mode }) {
                             <button
                                 type="button"
                                 onClick={() => setShowPassword((v) => !v)}
-                                className="absolute right-2 top-2 rounded p-1 text-slate-400 hover:text-slate-600"
+                                className="absolute right-2 top-2 rounded-lg p-1 text-zinc-500 hover:text-zinc-200"
                                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                             >
                                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -90,17 +95,36 @@ export default function AuthForm({ mode }) {
                         </div>
                         {isSignup && <p className="hint">At least 8 characters, with letters and numbers.</p>}
                     </div>
-                    <button type="submit" className="btn-primary w-full" disabled={busy}>
+                    <button type="submit" className="btn-primary w-full py-3" disabled={busy}>
                         {busy ? 'Please wait…' : isSignup ? 'Create account' : 'Log in'}
                     </button>
                 </form>
 
-                <p className="mt-6 text-center text-sm text-slate-600">
+                <p className="mt-6 text-sm text-zinc-400">
                     {isSignup ? 'Already have an account? ' : 'New to TrustLens? '}
-                    <Link to={isSignup ? '/login' : '/signup'} state={location.state} className="font-semibold text-brand-700 hover:underline">
+                    <Link to={isSignup ? '/login' : '/signup'} state={location.state} className="font-semibold text-brand-300 hover:underline">
                         {isSignup ? 'Log in' : 'Create an account'}
                     </Link>
                 </p>
+            </div>
+
+            <div className="relative hidden animate-fade-up overflow-hidden rounded-3xl border border-white/[0.08] bg-gradient-to-br from-ink-850 to-ink-900 p-8 [animation-delay:120ms] lg:block">
+                <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-brand-400/15 blur-3xl" aria-hidden />
+                <p className="eyebrow relative text-brand-300/80">Your inspection agent</p>
+                <p className="relative mt-3 text-xl font-semibold leading-snug text-zinc-50">One run, four specialists working on every listing.</p>
+                <ul className="relative mt-8 space-y-5">
+                    {PERKS.map(({ Icon, title, text }) => (
+                        <li key={title} className="flex gap-4">
+                            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-brand-400/10 text-brand-300 ring-1 ring-brand-400/20">
+                                <Icon className="h-5 w-5" aria-hidden />
+                            </span>
+                            <div>
+                                <p className="font-medium text-zinc-100">{title}</p>
+                                <p className="text-sm text-zinc-400">{text}</p>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
             </div>
         </div>
     )

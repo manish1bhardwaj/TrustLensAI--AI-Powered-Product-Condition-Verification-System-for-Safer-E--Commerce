@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { CircleCheck, Search, X } from 'lucide-react'
 import { api } from '../lib/api'
-import { inr } from '../lib/format'
+import { categoryLabel, inr } from '../lib/format'
 
 function useDebounced(value, ms) {
     const [v, setV] = useState(value)
@@ -38,12 +38,15 @@ export default function DeviceSearch({ selected, onSelect }) {
 
     if (selected) {
         return (
-            <div className="flex items-center justify-between rounded-lg border border-brand-600 bg-brand-50 px-3 py-2.5">
-                <div>
-                    <p className="text-sm font-semibold text-slate-900">{selected.display_name}</p>
-                    <p className="text-xs text-slate-600">
-                        Launched {selected.release_year} at {inr(selected.launch_price)}
-                    </p>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-400/40 bg-brand-400/[0.06] px-3.5 py-3">
+                <div className="flex items-center gap-3">
+                    <CircleCheck className="h-5 w-5 flex-none text-brand-300" aria-hidden />
+                    <div>
+                        <p className="text-sm font-semibold text-zinc-50">{selected.display_name}</p>
+                        <p className="text-xs text-zinc-400">
+                            {categoryLabel(selected.category)} · launched {selected.release_year} at {inr(selected.launch_price)}
+                        </p>
+                    </div>
                 </div>
                 <button type="button" className="btn-ghost p-1.5" onClick={() => onSelect(null)} aria-label="Change device">
                     <X className="h-4 w-4" />
@@ -60,7 +63,7 @@ export default function DeviceSearch({ selected, onSelect }) {
 
     return (
         <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" aria-hidden />
+            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-zinc-500" aria-hidden />
             <input
                 className="input pl-9"
                 placeholder="Search e.g. iPhone 6, Galaxy Tab, MacBook Air, Mi TV"
@@ -90,7 +93,11 @@ export default function DeviceSearch({ selected, onSelect }) {
                 }}
             />
             {open && results.length > 0 && (
-                <ul id={listId} role="listbox" className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+                <ul
+                    id={listId}
+                    role="listbox"
+                    className="absolute z-20 mt-1.5 max-h-72 w-full overflow-auto rounded-xl border border-white/10 bg-ink-800 py-1 shadow-2xl shadow-black/50"
+                >
                     {results.map((d, i) => (
                         <li
                             key={d.id}
@@ -101,16 +108,18 @@ export default function DeviceSearch({ selected, onSelect }) {
                                 choose(d)
                             }}
                             onMouseEnter={() => setHighlight(i)}
-                            className={`flex cursor-pointer items-center justify-between px-3 py-2 text-sm ${i === highlight ? 'bg-slate-100' : ''}`}
+                            className={`flex cursor-pointer items-center justify-between px-3 py-2 text-sm ${i === highlight ? 'bg-white/[0.06]' : ''}`}
                         >
-                            <span className="font-medium text-slate-800">{d.display_name}</span>
-                            <span className="text-xs text-slate-500">{d.release_year}</span>
+                            <span className="font-medium text-zinc-100">{d.display_name}</span>
+                            <span className="text-xs text-zinc-500">
+                                {categoryLabel(d.category)} · {d.release_year}
+                            </span>
                         </li>
                     ))}
                 </ul>
             )}
             {open && debounced.trim().length >= 2 && results.length === 0 && (
-                <p className="hint">No match in the catalog. Use “Enter details manually” below.</p>
+                <p className="hint">No match in the catalog. Switch to “Enter manually”.</p>
             )}
         </div>
     )

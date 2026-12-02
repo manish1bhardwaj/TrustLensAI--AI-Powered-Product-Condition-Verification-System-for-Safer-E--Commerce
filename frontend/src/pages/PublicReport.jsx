@@ -25,8 +25,8 @@ export default function PublicReport() {
     if (error) {
         return (
             <div className="container-page py-24 text-center">
-                <h1 className="text-xl font-semibold text-slate-900">This report isn't available</h1>
-                <p className="mt-2 text-slate-600">The link may be wrong, or the seller deleted the report.</p>
+                <h1 className="text-xl font-semibold text-zinc-50">This report isn't available</h1>
+                <p className="mt-2 text-zinc-400">The link may be wrong, or the seller deleted the report.</p>
                 <Link to="/" className="btn-primary mt-6">
                     Go to TrustLens
                 </Link>
@@ -38,6 +38,7 @@ export default function PublicReport() {
     return (
         <ReportView
             report={report}
+            publicView
             chat={<ChatPanel endpoint={`/public/reports/${publicId}/chat`} auth={false} />}
             disputes={!report.legacy && <DisputePanel publicId={publicId} user={user} isOwner={false} />}
         />
