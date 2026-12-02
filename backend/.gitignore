@@ -1,41 +1,26 @@
-# Virtual environment
-venv/
-env/
-.venv/
-
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
+.pytest_cache/
+.ruff_cache/
 *.egg-info/
-dist/
-build/
 
-# Environment variables
+# Virtual environments
+venv/
+.venv/
+
+# Secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
-# Database
-*.db
-*.sqlite3
+# User uploads
+uploads/*
+!uploads/.gitkeep
 
-# Uploads
-uploads/
-
-# IDE
+# Logs / IDE / OS
+*.log
 .vscode/
 .idea/
-*.swp
-*.swo
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Logs
-*.log
-
-.agents/
-frontend/

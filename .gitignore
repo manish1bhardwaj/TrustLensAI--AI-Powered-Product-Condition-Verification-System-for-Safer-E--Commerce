@@ -16,7 +16,9 @@ env/
 .venv/
 
 # Environment variables
-backend/.env
+.env
+.env.*
+!.env.example
 
 # SQLite database
 *.db
@@ -26,11 +28,11 @@ backend/.env
 backend/uploads/*
 !backend/uploads/.gitkeep
 
-# YOLO model weights (large binary)
-backend/model/*.pt
+# Model weights (large binaries) never belong in git.
 *.pt
+*.onnx
 
-# YOLO training runs
+# ML training runs
 runs/
 
 # ML models folder (tracked on separate branch)

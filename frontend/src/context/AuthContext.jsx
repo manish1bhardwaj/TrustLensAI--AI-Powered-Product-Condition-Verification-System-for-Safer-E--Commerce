@@ -1,87 +1,59 @@
-import { createContext, useContext, useState, useEffect } from 'react'
-import api from '../api/axios'
-import toast from 'react-hot-toast'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { api, tokens } from '../lib/api'
 
 const AuthContext = createContext(null)
 
-export const useAuth = () => {
-    const context = useContext(AuthContext)
-    if (!context) throw new Error('useAuth must be used within AuthProvider')
-    return context
+export function useAuth() {
+    const ctx = useContext(AuthContext)
+    if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>')
+    return ctx
 }
 
-export const AuthProvider = ({ children }) => {
+export function AuthProvider({ children }) {
     const [user, setUser] = useState(null)
-    const [loading, setLoading] = useState(true)
+    const [loading, setLoading] = useState(Boolean(tokens.access))
 
-    useEffect(() => {
-        const urlParams = new URLSearchParams(window.location.search)
-        if (urlParams.has('demo_token')) {
-            const dt = urlParams.get('demo_token')
-            localStorage.setItem('access_token', dt)
-            const demoUser = { id: 1, email: 'senior_qa_lead@trustlens.ai', name: 'Senior QA Lead', role: 'Inspector' }
-            localStorage.setItem('user', JSON.stringify(demoUser))
-            setUser(demoUser)
-            setLoading(false)
-            return
-        }
-
-        const token = localStorage.getItem('access_token')
-        const savedUser = localStorage.getItem('user')
-        if (token && savedUser) {
-            setUser(JSON.parse(savedUser))
-        }
-        setLoading(false)
+    const loadProfile = useCallback(async () => {
+        const me = await api('/auth/me')
+        setUser(me)
+        return me
     }, [])
 
-    const signup = async (name, email, password) => {
-        try {
-            const res = await api.post('/auth/signup', { name, email, password })
-            localStorage.setItem('access_token', res.data.access_token)
-            localStorage.setItem('refresh_token', res.data.refresh_token)
+    // Validate a stored session on startup instead of trusting cached user data.
+    useEffect(() => {
+        if (!tokens.access) return
+        loadProfile()
+            .catch(() => tokens.clear())
+            .finally(() => setLoading(false))
+    }, [loadProfile])
 
-            // Fetch user profile
-            const profileRes = await api.get('/auth/me')
-            localStorage.setItem('user', JSON.stringify(profileRes.data))
-            setUser(profileRes.data)
-            toast.success('Account created successfully!')
-            return true
-        } catch (err) {
-            const msg = err.response?.data?.detail || 'Signup failed'
-            toast.error(msg)
-            return false
-        }
-    }
+    useEffect(() => {
+        const onExpired = () => setUser(null)
+        window.addEventListener('auth:expired', onExpired)
+        return () => window.removeEventListener('auth:expired', onExpired)
+    }, [])
 
-    const login = async (email, password) => {
-        try {
-            const res = await api.post('/auth/login', { email, password })
-            localStorage.setItem('access_token', res.data.access_token)
-            localStorage.setItem('refresh_token', res.data.refresh_token)
-
-            const profileRes = await api.get('/auth/me')
-            localStorage.setItem('user', JSON.stringify(profileRes.data))
-            setUser(profileRes.data)
-            toast.success('Welcome back!')
-            return true
-        } catch (err) {
-            const msg = err.response?.data?.detail || 'Login failed'
-            toast.error(msg)
-            return false
-        }
-    }
-
-    const logout = () => {
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('refresh_token')
-        localStorage.removeItem('user')
-        setUser(null)
-        toast.success('Logged out')
-    }
-
-    return (
-        <AuthContext.Provider value={{ user, loading, signup, login, logout, isAuthenticated: !!user }}>
-            {children}
-        </AuthContext.Provider>
+    const login = useCallback(
+        async (email, password) => {
+            tokens.set(await api('/auth/login', { method: 'POST', body: { email, password }, auth: false }))
+            return loadProfile()
+        },
+        [loadProfile],
     )
+
+    const signup = useCallback(
+        async (name, email, password) => {
+            tokens.set(await api('/auth/signup', { method: 'POST', body: { name, email, password }, auth: false }))
+            return loadProfile()
+        },
+        [loadProfile],
+    )
+
+    const logout = useCallback(() => {
+        tokens.clear()
+        setUser(null)
+    }, [])
+
+    const value = useMemo(() => ({ user, loading, login, signup, logout }), [user, loading, login, signup, logout])
+    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

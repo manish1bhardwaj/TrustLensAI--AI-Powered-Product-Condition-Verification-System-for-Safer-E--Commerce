@@ -1,46 +1,36 @@
-import { Routes, Route } from 'react-router-dom'
-import Navbar from './components/Navbar'
+import { lazy, Suspense } from 'react'
+import { Route, Routes } from 'react-router-dom'
+import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import Spinner from './components/Spinner'
 import Landing from './pages/Landing'
-import Signup from './pages/Signup'
-import Login from './pages/Login'
-import Dashboard from './pages/Dashboard'
-import Upload from './pages/Upload'
-import AnalysisResult from './pages/AnalysisResult'
+
+// Every page except the landing page is loaded on demand.
+const Login = lazy(() => import('./pages/Login'))
+const Signup = lazy(() => import('./pages/Signup'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const NewInspection = lazy(() => import('./pages/NewInspection'))
+const Report = lazy(() => import('./pages/Report'))
+const PublicReport = lazy(() => import('./pages/PublicReport'))
+const NotFound = lazy(() => import('./pages/NotFound'))
 
 export default function App() {
     return (
-        <div className="min-h-screen bg-dark-950">
-            <Navbar />
-            <Routes>
-                <Route path="/" element={<Landing />} />
-                <Route path="/signup" element={<Signup />} />
-                <Route path="/login" element={<Login />} />
-                <Route
-                    path="/dashboard"
-                    element={
-                        <ProtectedRoute>
-                            <Dashboard />
-                        </ProtectedRoute>
-                    }
-                />
-                <Route
-                    path="/upload"
-                    element={
-                        <ProtectedRoute>
-                            <Upload />
-                        </ProtectedRoute>
-                    }
-                />
-                <Route
-                    path="/report/:id"
-                    element={
-                        <ProtectedRoute>
-                            <AnalysisResult />
-                        </ProtectedRoute>
-                    }
-                />
-            </Routes>
-        </div>
+        <Layout>
+            <Suspense fallback={<Spinner className="py-24" />}>
+                <Routes>
+                    <Route path="/" element={<Landing />} />
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/signup" element={<Signup />} />
+                    <Route path="/r/:publicId" element={<PublicReport />} />
+                    <Route element={<ProtectedRoute />}>
+                        <Route path="/dashboard" element={<Dashboard />} />
+                        <Route path="/inspections/new" element={<NewInspection />} />
+                        <Route path="/reports/:id" element={<Report />} />
+                    </Route>
+                    <Route path="*" element={<NotFound />} />
+                </Routes>
+            </Suspense>
+        </Layout>
     )
 }
