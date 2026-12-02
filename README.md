@@ -183,8 +183,11 @@ Azure, DigitalOcean...), copy its connection string into `DATABASE_URL`, and dep
 - If the provider gives a separate "pooled" connection string (e.g. PgBouncer), either
   works; the backend opens at most `DB_POOL_MAX_SIZE` (default 5) connections per worker,
   and runs `WEB_CONCURRENCY` (default 2) workers.
-- Give the backend a persistent volume mounted at `/app/uploads`; without one, uploaded
-  photos are lost on every redeploy.
+- Photos are stored in the database by default (`IMAGE_STORAGE=auto`), so free hosts that
+  wipe their disk on restart (Render free) don't lose them. After an inspection the stored
+  copy is shrunk to 1600 px (~10x smaller); deleting a report deletes its photos.
+- Render's free plan sleeps after 15 idle minutes; an external cron job hitting `/health`
+  every 10 minutes keeps it awake.
 - The frontend's nginx proxies `/api` to a host named `backend`; if your platform names it
   differently, update `frontend/nginx.conf`.
 
@@ -234,5 +237,5 @@ See `backend/.env.example`. Notable settings:
 - AI vision can miss very faint hairline scratches in low-resolution or blurry photos and
   can occasionally mistake strong reflections for damage; photo guidance in the app reduces
   this. Inspections need internet access to the Gemini API.
-- Uploads are stored on local disk; use object storage (S3, Cloudflare R2, GCS) when running
-  more than one backend instance.
+- Photos are stored in PostgreSQL by default. For heavy traffic, move them to object storage
+  (S3, Cloudflare R2, GCS); callers only use `app/services/storage.py`.

@@ -10,7 +10,7 @@ router = APIRouter(tags=["health"])
 logger = logging.getLogger(__name__)
 
 
-@router.get("/health")
+@router.api_route("/health", methods=["GET", "HEAD"])
 def liveness() -> dict:
     """Process is up (for container liveness probes)."""
     return {"status": "ok"}

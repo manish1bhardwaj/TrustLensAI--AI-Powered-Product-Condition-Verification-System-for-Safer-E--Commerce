@@ -83,8 +83,13 @@ def get_report(report_id: int, user: CurrentUser, repo: RepoDep) -> dict[str, An
 
 @router.delete("/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_report(report_id: int, user: CurrentUser, repo: RepoDep) -> Response:
-    _owned_report(repo, report_id, user["id"])
+    row = _owned_report(repo, report_id, user["id"])
+    # Photos of the listing and of any disputes on it go with the report.
+    analysis = row.get("analysis") if isinstance(row.get("analysis"), dict) else {}
+    refs = list(analysis.get("image_keys") or row.get("image_urls") or [])
+    refs += [u for d in repo.list_disputes_for_report(report_id) for u in (d.get("image_urls") or [])]
     repo.delete_report(report_id)
+    storage.delete([storage.key_from_reference(r) for r in refs], repo)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -136,7 +141,7 @@ def open_dispute(
     if not isinstance(original, dict) or original.get("version") != inspection.ANALYSIS_VERSION:
         raise ValidationFailed("This report was created with an older version and can't be disputed automatically.")
 
-    images = inspection.load_images(user["id"], body.image_keys, settings)
+    images = inspection.load_images(user["id"], body.image_keys, settings, repo)
     # Same inspector and the same device hint as the original inspection, so before/after
     # are comparable.
     inspected = detector.inspect([i.oriented for i in images], hint=original["device"]["display_name"])
@@ -160,4 +165,5 @@ def open_dispute(
             "analysis": result,
         }
     )
+    storage.compact([i.key for i in images], repo)
     return _dispute_out(created)

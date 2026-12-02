@@ -36,7 +36,7 @@ class LoadedImage:
         self.key, self.raw, self.original, self.oriented = key, raw, original, oriented
 
 
-def load_images(user_id: int, refs: list[str], settings: Settings) -> list[LoadedImage]:
+def load_images(user_id: int, refs: list[str], settings: Settings, repo: Repository) -> list[LoadedImage]:
     if len(refs) > settings.max_images_per_inspection:
         raise ValidationFailed(f"At most {settings.max_images_per_inspection} photos per inspection")
     loaded, problems = [], []
@@ -44,7 +44,7 @@ def load_images(user_id: int, refs: list[str], settings: Settings) -> list[Loade
         key = storage.key_from_reference(ref)
         if not storage.owns(user_id, key):
             raise Forbidden("You can only use photos you uploaded.")
-        raw = storage.read(key)
+        raw = storage.read(key, repo)
         original = Image.open(io.BytesIO(raw))
         original.load()
         oriented = ImageOps.exif_transpose(original).convert("RGB")
@@ -66,7 +66,7 @@ def run(
     detector: Detector,
     settings: Settings,
 ) -> dict[str, Any]:
-    images = load_images(user["id"], payload.image_keys, settings)
+    images = load_images(user["id"], payload.image_keys, settings, repo)
     pil_images = [img.oriented for img in images]
 
     # One AI request: device identity + every visible defect on every photo.
@@ -162,6 +162,8 @@ def run(
         auth["status"],
         len(detections),
     )
+    # Analysis is done and stored; keep only display-sized copies of the photos.
+    storage.compact([i.key for i in images], repo)
     return row
 
 

@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # --- Uploads ---------------------------------------------------------------------------
+    # Where photo files live. "auto" = in the database when DATABASE_URL is set (survives
+    # restarts on hosts with temporary disks, e.g. Render free), otherwise on local disk.
+    image_storage: Literal["auto", "disk", "database"] = "auto"
     upload_dir: Path = BACKEND_DIR / "uploads"
     max_upload_mb: int = 10
     max_images_per_inspection: int = 6
@@ -119,6 +122,10 @@ class Settings(BaseSettings):
         if self.environment != "production":
             origins |= {"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173"}
         return sorted(o for o in origins if o)
+
+    @property
+    def images_in_database(self) -> bool:
+        return self.image_storage == "database" or (self.image_storage == "auto" and bool(self.database_url))
 
     @property
     def llm_enabled(self) -> bool:

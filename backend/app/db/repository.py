@@ -39,6 +39,11 @@ class Repository(Protocol):
     def list_disputes_for_report(self, report_id: int) -> list[dict[str, Any]]: ...
     def list_disputes_for_seller(self, seller_id: int) -> list[dict[str, Any]]: ...
 
+    # photo files (when stored in the database)
+    def put_blob(self, *, key: str, user_id: int, content_type: str, data: bytes) -> None: ...
+    def get_blob(self, key: str) -> dict[str, Any] | None: ...
+    def delete_blobs(self, keys: list[str]) -> None: ...
+
     # health
     def ping(self) -> None: ...
 
@@ -180,10 +185,31 @@ class PostgresRepository:
     def list_disputes_for_seller(self, seller_id: int) -> list[dict[str, Any]]:
         return self._all("select id, report_id, verdict, created_at from disputes where seller_id = %s", (seller_id,))
 
+    # photo files ---------------------------------------------------------------------
+    def put_blob(self, *, key: str, user_id: int, content_type: str, data: bytes) -> None:
+        with self.pool.connection() as conn:
+            conn.execute(
+                "insert into image_blobs (key, user_id, content_type, data) values (%s, %s, %s, %s) "
+                "on conflict (key) do update set content_type = excluded.content_type, data = excluded.data",
+                (key, user_id, content_type, data),
+            )
+
+    def get_blob(self, key: str) -> dict[str, Any] | None:
+        row = self._one("select content_type, data from image_blobs where key = %s", (key,))
+        if row:
+            row["data"] = bytes(row["data"])
+        return row
+
+    def delete_blobs(self, keys: list[str]) -> None:
+        if keys:
+            with self.pool.connection() as conn:
+                conn.execute("delete from image_blobs where key = any(%s)", (list(keys),))
+
     def ping(self) -> None:
-        # Selecting the newest columns also verifies that migrations have been applied.
+        # Selecting the newest columns/tables also verifies that migrations have been applied.
         self._all("select id, public_id, analysis from reports limit 1")
         self._all("select id from disputes limit 1")
+        self._all("select key from image_blobs limit 1")
 
 
 class InMemoryRepository:
@@ -196,6 +222,7 @@ class InMemoryRepository:
         self.reports: dict[int, dict[str, Any]] = {}
         self.images: list[dict[str, Any]] = []
         self.disputes: dict[int, dict[str, Any]] = {}
+        self.blobs: dict[str, dict[str, Any]] = {}
 
     @staticmethod
     def _now() -> str:
@@ -272,6 +299,19 @@ class InMemoryRepository:
 
     def list_disputes_for_seller(self, seller_id: int) -> list[dict[str, Any]]:
         return [dict(d) for d in self.disputes.values() if d["seller_id"] == seller_id]
+
+    def put_blob(self, *, key: str, user_id: int, content_type: str, data: bytes) -> None:
+        with self._lock:
+            self.blobs[key] = {"user_id": user_id, "content_type": content_type, "data": data}
+
+    def get_blob(self, key: str) -> dict[str, Any] | None:
+        blob = self.blobs.get(key)
+        return {"content_type": blob["content_type"], "data": blob["data"]} if blob else None
+
+    def delete_blobs(self, keys: list[str]) -> None:
+        with self._lock:
+            for key in keys:
+                self.blobs.pop(key, None)
 
     def ping(self) -> None:
         return None

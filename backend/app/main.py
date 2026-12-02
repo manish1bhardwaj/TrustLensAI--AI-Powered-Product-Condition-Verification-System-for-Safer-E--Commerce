@@ -17,7 +17,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 
 from app.api.deps import limiter
@@ -128,9 +127,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     for module in (auth, uploads, catalog, reports):
         app.include_router(module.router, prefix=settings.api_prefix)
-    app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
+    app.include_router(uploads.files_router)
 
-    @app.get("/", include_in_schema=False)
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     def root() -> dict:
         return {"name": "TrustLens AI", "version": VERSION, "docs": "/docs"}
 
