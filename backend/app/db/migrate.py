@@ -25,26 +25,25 @@ def run_migrations(database_url: str) -> list[str]:
     import psycopg
 
     applied: list[str] = []
-    with psycopg.connect(database_url, autocommit=True) as conn:
-        conn.execute("select pg_advisory_lock(%s)", (_LOCK_ID,))
-        try:
-            conn.execute(
-                "create table if not exists schema_migrations ("
-                " version text primary key,"
-                " applied_at timestamptz not null default now())"
-            )
-            done = {row[0] for row in conn.execute("select version from schema_migrations")}
-            for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
-                if path.name in done:
-                    continue
-                with conn.transaction():
-                    # No parameters: psycopg sends the file as one multi-statement query.
-                    conn.execute(path.read_text(encoding="utf-8"))
-                    conn.execute("insert into schema_migrations (version) values (%s)", (path.name,))
-                logger.info("Applied migration %s", path.name)
-                applied.append(path.name)
-        finally:
-            conn.execute("select pg_advisory_unlock(%s)", (_LOCK_ID,))
+    # One transaction with a transaction-scoped lock: released automatically on commit or
+    # rollback, and safe behind connection poolers (PgBouncer / Neon "-pooler" hosts) where a
+    # session lock could stay stuck on a shared server connection.
+    with psycopg.connect(database_url, autocommit=True, prepare_threshold=None) as conn, conn.transaction():
+        conn.execute("select pg_advisory_xact_lock(%s)", (_LOCK_ID,))
+        conn.execute(
+            "create table if not exists schema_migrations ("
+            " version text primary key,"
+            " applied_at timestamptz not null default now())"
+        )
+        done = {row[0] for row in conn.execute("select version from schema_migrations")}
+        for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+            if path.name in done:
+                continue
+            # No parameters: psycopg sends the file as one multi-statement query.
+            conn.execute(path.read_text(encoding="utf-8"))
+            conn.execute("insert into schema_migrations (version) values (%s)", (path.name,))
+            logger.info("Applied migration %s", path.name)
+            applied.append(path.name)
     return applied
 
 

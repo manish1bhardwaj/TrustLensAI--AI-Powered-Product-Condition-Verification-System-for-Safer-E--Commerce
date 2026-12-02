@@ -58,7 +58,9 @@ class PostgresRepository:
             database_url,
             min_size=min_size,
             max_size=max_size,
-            kwargs={"row_factory": dict_row, "autocommit": True},
+            # prepare_threshold=None: no server-side prepared statements, which transaction-mode
+            # poolers (PgBouncer, Neon "-pooler" hosts) cannot always route correctly.
+            kwargs={"row_factory": dict_row, "autocommit": True, "prepare_threshold": None},
             check=ConnectionPool.check_connection,  # drop connections the server closed while idle
             open=True,
         )
