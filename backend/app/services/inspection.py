@@ -9,17 +9,18 @@ shows exactly what was computed at inspection time.
 
 from __future__ import annotations
 
-import io
 import logging
+from dataclasses import dataclass
 from typing import Any
 
-from PIL import Image, ImageOps
+from PIL import Image
 
+from app.core import memory
 from app.core.config import Settings
 from app.core.errors import Forbidden, ValidationFailed
 from app.db import Repository
 from app.schemas import InspectionCreate
-from app.services import authenticity, catalog, explanation, severity, storage, trust, valuation
+from app.services import authenticity, catalog, explanation, imaging, severity, storage, trust, valuation
 from app.services import device as device_svc
 from app.services.detection.base import Detector
 
@@ -29,11 +30,14 @@ ANALYSIS_VERSION = 2
 WORKING_MAX_SIDE = 2048
 
 
+@dataclass(slots=True)
 class LoadedImage:
-    __slots__ = ("key", "raw", "original", "oriented")
+    key: str
+    photo: imaging.Photo  # working copy only: full-size pixels are never kept in memory
 
-    def __init__(self, key: str, raw: bytes, original: Image.Image, oriented: Image.Image) -> None:
-        self.key, self.raw, self.original, self.oriented = key, raw, original, oriented
+    @property
+    def oriented(self) -> Image.Image:
+        return self.photo.image
 
 
 def load_images(user_id: int, refs: list[str], settings: Settings, repo: Repository) -> list[LoadedImage]:
@@ -44,21 +48,31 @@ def load_images(user_id: int, refs: list[str], settings: Settings, repo: Reposit
         key = storage.key_from_reference(ref)
         if not storage.owns(user_id, key):
             raise Forbidden("You can only use photos you uploaded.")
-        raw = storage.read(key, repo)
-        original = Image.open(io.BytesIO(raw))
-        original.load()
-        oriented = ImageOps.exif_transpose(original).convert("RGB")
-        issues = authenticity.quality_issues(oriented, settings.min_image_side_px)
+        photo = imaging.decode(storage.read(key, repo), WORKING_MAX_SIDE)
+        issues = authenticity.quality_issues(photo.image, settings.min_image_side_px, photo.size)
         if issues:
             problems.append(f"Photo {position}: {'; '.join(issues)}")
-        oriented.thumbnail((WORKING_MAX_SIDE, WORKING_MAX_SIDE))
-        loaded.append(LoadedImage(key, raw, original, oriented))
+        loaded.append(LoadedImage(key, photo))
     if problems:
         raise ValidationFailed("Some photos can't be inspected. " + " ".join(problems), details=problems)
     return loaded
 
 
 def run(
+    *,
+    user: dict[str, Any],
+    payload: InspectionCreate,
+    repo: Repository,
+    detector: Detector,
+    settings: Settings,
+) -> dict[str, Any]:
+    try:
+        return _run(user=user, payload=payload, repo=repo, detector=detector, settings=settings)
+    finally:
+        memory.release()
+
+
+def _run(
     *,
     user: dict[str, Any],
     payload: InspectionCreate,
@@ -85,9 +99,7 @@ def run(
     )
 
     category = device["category"]
-    image_reports = [
-        authenticity.analyze_image(i.original, i.oriented, i.raw, idx, category) for idx, i in enumerate(images)
-    ]
+    image_reports = [authenticity.analyze_image(i.photo, idx, category) for idx, i in enumerate(images)]
     authenticity.duplicate_checks(
         image_reports,
         repo.list_image_hashes(),

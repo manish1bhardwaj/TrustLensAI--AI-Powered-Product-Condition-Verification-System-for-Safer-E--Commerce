@@ -17,11 +17,12 @@ import re
 import uuid
 from pathlib import Path
 
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 from app.core.config import get_settings
 from app.core.errors import NotFound, ValidationFailed
 from app.db.repository import Repository
+from app.services import imaging
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +47,20 @@ def validate_image_bytes(data: bytes, filename: str) -> str:
         raise ValidationFailed(f"{filename}: file is larger than {settings.max_upload_mb} MB")
     try:
         with Image.open(io.BytesIO(data)) as img:
-            fmt = img.format
+            fmt, (width, height) = img.format, img.size
             img.verify()  # detects truncated / corrupt files
+    except Image.DecompressionBombError as exc:
+        raise ValidationFailed(f"{filename}: image has too many pixels. Use a smaller photo.") from exc
     except (UnidentifiedImageError, OSError, SyntaxError) as exc:
         raise ValidationFailed(f"{filename}: not a valid image file") from exc
     if fmt not in ALLOWED_FORMATS:
         raise ValidationFailed(f"{filename}: unsupported format {fmt}. Use JPEG, PNG or WebP.")
+    # JPEGs are decoded at reduced scale; other formats only at full size (see imaging.py).
+    if fmt not in imaging.SCALABLE_FORMATS and width * height > imaging.MAX_FULL_DECODE_PIXELS:
+        raise ValidationFailed(
+            f"{filename}: {width}x{height} is too large for a {fmt} image. "
+            f"Upload it as a JPEG, or under {imaging.MAX_FULL_DECODE_PIXELS // 1_000_000} megapixels."
+        )
     return ALLOWED_FORMATS[fmt]
 
 
@@ -132,21 +141,16 @@ def compact(keys: list[str], repo: Repository) -> None:
             blob = repo.get_blob(key)
             if not match or not blob:
                 continue
-            with Image.open(io.BytesIO(blob["data"])) as img:
-                exif = img.info.get("exif")
-                if img.format == "PNG" and img.mode in ("RGBA", "LA", "P"):
-                    continue  # transparency: keep as is
-                small = ImageOps.exif_transpose(img).convert("RGB")
-            small.thumbnail((DISPLAY_MAX_SIDE, DISPLAY_MAX_SIDE))
+            photo = imaging.decode(blob["data"], DISPLAY_MAX_SIDE)
+            if photo.format == "PNG" and photo.mode in ("RGBA", "LA", "P"):
+                continue  # transparency: keep as is
             buf = io.BytesIO()
             options = {"format": "JPEG", "quality": DISPLAY_QUALITY, "optimize": True}
-            if exif:
+            if photo.exif:
                 # Orientation is already applied, so reset it to "normal" in the copied metadata.
-                exif_data = Image.Exif()
-                exif_data.load(exif)
-                exif_data[0x0112] = 1
-                options["exif"] = exif_data.tobytes()
-            small.save(buf, **options)
+                photo.exif[0x0112] = 1
+                options["exif"] = photo.exif.tobytes()
+            photo.image.save(buf, **options)
             if buf.tell() < len(blob["data"]):
                 repo.put_blob(key=key, user_id=int(match.group(1)), content_type="image/jpeg", data=buf.getvalue())
         except Exception:  # noqa: BLE001 - shrinking is an optimisation, never an error

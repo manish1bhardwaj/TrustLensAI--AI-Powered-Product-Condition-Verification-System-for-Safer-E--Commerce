@@ -1,7 +1,7 @@
 """FastAPI application factory.
 
 Run:  uvicorn app.main:app --reload            (development)
-      gunicorn app.main:app -k uvicorn.workers.UvicornWorker -w 2   (production)
+      gunicorn app.main:app -k uvicorn.workers.UvicornWorker -w 1   (production, see Dockerfile)
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from slowapi.errors import RateLimitExceeded
 
 from app.api.deps import limiter
 from app.api.routes import auth, catalog, health, reports, uploads
+from app.core import memory
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, request_id_ctx
@@ -41,6 +42,7 @@ def _error(status: int, code: str, message: str, details: object = None) -> JSON
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    memory.configure()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

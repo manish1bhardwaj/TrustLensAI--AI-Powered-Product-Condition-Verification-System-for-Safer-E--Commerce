@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from app.services import authenticity, valuation
+from app.services import authenticity, imaging, valuation
 from tests.conftest import crack, signup, upload
 
 YEAR = 2026
@@ -58,8 +58,9 @@ def _grid_photo() -> tuple[Image.Image, bytes]:
 
 def test_screen_pattern_is_expected_for_tvs_but_flagged_for_phones() -> None:
     img, data = _grid_photo()
-    phone = authenticity.analyze_image(img, img.convert("RGB"), data, 0, "smartphone")
-    tv = authenticity.analyze_image(img, img.convert("RGB"), data, 0, "tv")
+    photo = imaging.decode(data, 2048)
+    phone = authenticity.analyze_image(photo, 0, "smartphone")
+    tv = authenticity.analyze_image(photo, 0, "tv")
     status = lambda rep: next(c["status"] for c in rep.checks if c["check"] == "screen_photo")  # noqa: E731
     assert status(phone) == "warn"
     assert status(tv) == "info"

@@ -25,6 +25,8 @@ import imagehash
 import numpy as np
 from PIL import ExifTags, Image, ImageChops
 
+from app.services.imaging import Photo
+
 EDITING_SOFTWARE = (
     "photoshop",
     "gimp",
@@ -53,10 +55,12 @@ class ImageReport:
         self.checks.append({"check": check, "status": status, "detail": detail, "image_index": self.index})
 
 
-def quality_issues(image: Image.Image, min_side: int) -> list[str]:
+def quality_issues(image: Image.Image, min_side: int, full_size: tuple[int, int] | None = None) -> list[str]:
+    """`full_size` is the photo's real size when `image` is a downscaled working copy."""
     issues = []
-    if min(image.size) < min_side:
-        issues.append(f"resolution {image.width}x{image.height} is too low (minimum {min_side}px on the short side)")
+    width, height = full_size or image.size
+    if min(width, height) < min_side:
+        issues.append(f"resolution {width}x{height} is too low (minimum {min_side}px on the short side)")
     gray = np.asarray(image.convert("L").resize((256, 256)), dtype=np.float32)
     if float(gray.std()) < 8.0:
         issues.append("the image is almost blank")
@@ -77,8 +81,7 @@ def _exif_text(value: object) -> str:
     return "".join(ch for ch in text if ch.isprintable()).strip()[:80]
 
 
-def _exif_check(image: Image.Image, report: ImageReport) -> None:
-    exif = image.getexif()
+def _exif_check(exif: Image.Exif, report: ImageReport) -> None:
     tags = {ExifTags.TAGS.get(k, k): v for k, v in exif.items()} if exif else {}
     software = _exif_text(tags.get("Software"))
     make = _exif_text(tags.get("Make"))
@@ -95,11 +98,11 @@ def _exif_check(image: Image.Image, report: ImageReport) -> None:
         )
 
 
-def _ela_check(image: Image.Image, raw: bytes, report: ImageReport) -> None:
-    if image.format not in ("JPEG", "MPO"):
+def _ela_check(photo: Photo, report: ImageReport) -> None:
+    if photo.format not in ("JPEG", "MPO"):
         report.add("edits", "skipped", "Edit analysis applies to JPEG photos only.")
         return
-    rgb = Image.open(io.BytesIO(raw)).convert("RGB")
+    rgb = photo.image.copy()  # already-decoded working copy: no second full-size decode
     rgb.thumbnail((1024, 1024))
     buf = io.BytesIO()
     rgb.save(buf, format="JPEG", quality=90)
@@ -143,14 +146,13 @@ def _moire_check(image: Image.Image, report: ImageReport, *, expect_lit_screen: 
 LIT_SCREEN_CATEGORIES = {"tv", "laptop"}
 
 
-def analyze_image(
-    original: Image.Image, oriented: Image.Image, raw: bytes, index: int, category: str = "smartphone"
-) -> ImageReport:
-    """`original` is the decoded file (keeps format + EXIF); `oriented` is EXIF-rotated."""
-    report = ImageReport(index=index, phash=perceptual_hash(oriented), width=oriented.width, height=oriented.height)
-    _exif_check(original, report)
-    _ela_check(original, raw, report)
-    _moire_check(oriented, report, expect_lit_screen=category in LIT_SCREEN_CATEGORIES)
+def analyze_image(photo: Photo, index: int, category: str = "smartphone") -> ImageReport:
+    """`photo` comes from imaging.decode: a working copy plus the stored file's format and EXIF."""
+    image = photo.image
+    report = ImageReport(index=index, phash=perceptual_hash(image), width=photo.size[0], height=photo.size[1])
+    _exif_check(photo.exif, report)
+    _ela_check(photo, report)
+    _moire_check(image, report, expect_lit_screen=category in LIT_SCREEN_CATEGORIES)
     return report
 
 

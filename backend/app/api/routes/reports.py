@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Query, Request, Response, status
 
 from app.api.deps import CurrentUser, DetectorDep, LLMDep, RepoDep, SettingsDep, limiter
+from app.core import memory
 from app.core.errors import Forbidden, NotFound, ValidationFailed
 from app.db import Repository
 from app.schemas import (
@@ -140,7 +141,21 @@ def open_dispute(
     original = row.get("analysis")
     if not isinstance(original, dict) or original.get("version") != inspection.ANALYSIS_VERSION:
         raise ValidationFailed("This report was created with an older version and can't be disputed automatically.")
+    try:
+        return _evaluate_dispute(row, original, body, user, repo, detector, settings)
+    finally:
+        memory.release()
 
+
+def _evaluate_dispute(
+    row: dict[str, Any],
+    original: dict[str, Any],
+    body: DisputeCreate,
+    user: dict[str, Any],
+    repo: Repository,
+    detector: Any,
+    settings: Any,
+) -> dict[str, Any]:
     images = inspection.load_images(user["id"], body.image_keys, settings, repo)
     # Same inspector and the same device hint as the original inspection, so before/after
     # are comparable.
